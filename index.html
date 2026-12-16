@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PokéCheck</title>
+<style>
+:root{color-scheme:light}*{box-sizing:border-box}body{font-family:system-ui,Arial;margin:0;background:#f3f5f8;color:#18202a}
+header{background:#d92f3b;color:white;padding:18px 16px;position:sticky;top:0;z-index:2;box-shadow:0 2px 8px #0002}
+h1{font-size:23px;margin:0 0 4px}header small{opacity:.9}.tools{padding:12px;display:grid;gap:8px;position:sticky;top:76px;background:#f3f5f8;z-index:1}
+input[type=search]{width:100%;padding:12px;border:1px solid #ccd2da;border-radius:10px;font-size:16px}
+button{border:0;border-radius:9px;padding:11px 13px;background:#24364b;color:white;font-weight:600;font-size:14px}
+.filters{display:flex;gap:8px}.filters button{flex:1}.filters button.active{background:#d92f3b}
+#status{padding:0 13px;color:#536171;font-size:13px}.list{padding:8px 10px 24px}
+.pokemon{background:white;border-radius:12px;margin:7px 0;padding:11px;box-shadow:0 1px 3px #0001}
+.top{display:flex;gap:10px;align-items:center;margin-bottom:9px}.num{color:#7b8794;font-variant-numeric:tabular-nums;min-width:48px}.name{font-weight:700;flex:1}
+.flags{display:flex;flex-wrap:wrap;gap:8px 12px}.flags label{font-size:13px;display:flex;align-items:center;gap:4px}.flags input{width:18px;height:18px;accent-color:#d92f3b}
+.empty{text-align:center;padding:30px;color:#667}
+</style></head><body>
+<header><h1>PokéCheck</h1><small>Dein persönlicher Pokédex</small></header>
+<div class="tools"><input id="search" type="search" placeholder="Pokémon suchen …">
+<div class="filters"><button id="open" class="active">Offen</button><button id="all">Alle anzeigen</button><button id="done">Erledigt</button></div>
+</div><div id="status">Pokémon werden geladen …</div><main id="list" class="list"></main>
+<script>
+const API='https://pokeapi.co/api/v2/pokemon-species/?limit=2000';
+const list=document.getElementById('list'), statusEl=document.getElementById('status'), search=document.getElementById('search');
+let pokemon=[], mode='open', marks=JSON.parse(localStorage.getItem('pokecheck-marks')||'{}');
+const save=()=>localStorage.setItem('pokecheck-marks',JSON.stringify(marks));
+function render(){
+ const q=search.value.trim().toLocaleLowerCase('de');
+ const shown=pokemon.filter(p=>{
+  const m=marks[p.id]||{};
+  if(mode==='open'&&m.done)return false;
+  if(mode==='done'&&!m.done)return false;
+  return !q||p.name.toLocaleLowerCase('de').includes(q)||String(p.id).includes(q);
+ });
+ statusEl.textContent=`${shown.length} von ${pokemon.length} Pokémon angezeigt`;
+ list.innerHTML='';
+ if(!shown.length){list.innerHTML='<div class="empty">Keine Pokémon gefunden.</div>';return}
+ const frag=document.createDocumentFragment();
+ shown.forEach(p=>{
+  const m=marks[p.id]||{};
+  const card=document.createElement('section');card.className='pokemon';
+  const top=document.createElement('div');top.className='top';
+  const num=document.createElement('span');num.className='num';num.textContent='#'+String(p.id).padStart(4,'0');
+  const name=document.createElement('span');name.className='name';name.textContent=p.name;
+  top.append(num,name);card.append(top);
+  const flags=document.createElement('div');flags.className='flags';
+  [['male','Männlich'],['female','Weiblich'],['genderless','Geschlechtslos'],['shiny','Schillernd'],['done','Erledigt']].forEach(([key,label])=>{
+   const lab=document.createElement('label'), cb=document.createElement('input');cb.type='checkbox';cb.checked=!!m[key];
+   cb.addEventListener('change',()=>{marks[p.id]=marks[p.id]||{};marks[p.id][key]=cb.checked;save();render()});
+   lab.append(cb,document.createTextNode(label));flags.append(lab);
+  });
+  card.append(flags);frag.append(card);
+ });list.append(frag);
+}
+document.getElementById('open').onclick=()=>setMode('open');
+document.getElementById('all').onclick=()=>setMode('all');
+document.getElementById('done').onclick=()=>setMode('done');
+function setMode(m){mode=m;['open','all','done'].forEach(x=>document.getElementById(x).classList.toggle('active',x===m));render()}
+search.addEventListener('input',render);
+async function load(){
+ try{
+  const r=await fetch(API);if(!r.ok)throw Error('PokéAPI nicht erreichbar');
+  const data=await r.json();
+  const results=data.results;
+  statusEl.textContent=`Lade deutsche Pokémon-Namen (0/${results.length}) …`;
+  const out=[];
+  for(let i=0;i<results.length;i+=40){
+   const chunk=await Promise.all(results.slice(i,i+40).map(async item=>{
+    const id=Number(item.url.match(/\/species\/(\d+)\//)[1]);
+    const d=await (await fetch(item.url)).json();
+    const german=d.names.find(n=>n.language.name==='de');
+    return {id,name:german?.name||item.name};
+   }));
+   out.push(...chunk);statusEl.textContent=`Lade deutsche Pokémon-Namen (${out.length}/${results.length}) …`;
+  }
+  pokemon=out.sort((a,b)=>a.id-b.id);render();
+ }catch(e){statusEl.textContent='Pokémon konnten nicht geladen werden. Bitte Internetverbindung prüfen und App erneut öffnen.'}
+}
+load();
+</script></body></html>
